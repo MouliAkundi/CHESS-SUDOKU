@@ -131,6 +131,7 @@ font-size:14px;opacity:0;transition:.25s;z-index:60;max-width:90%;text-align:cen
 #toast.on{opacity:1;transform:translateX(-50%)}
 #confetti{position:fixed;inset:0;pointer-events:none;display:none;z-index:40}
 .center-load{text-align:center;margin-top:30vh;color:var(--mut)}
+/* Footer */
 .app-footer {
   text-align: center;
   font-size: 11px;
@@ -138,7 +139,6 @@ font-size:14px;opacity:0;transition:.25s;z-index:60;max-width:90%;text-align:cen
   padding: 12px 10px;
   margin: 10px auto 0;
   max-width: 480px;
-  line-height: 1.6;
   letter-spacing: 0.3px;
 }
 </style>
@@ -214,7 +214,8 @@ font-size:14px;opacity:0;transition:.25s;z-index:60;max-width:90%;text-align:cen
     <button class="tool" id="tNotes">✏️ Notes: off</button>
   </div>
   <button class="btn" id="btnSubmit">Submit solution</button>
-  <p class="hint center">Closed the page by mistake? Reopen it and your game resumes with the clock still running.</p>
+  <button class="tool" id="btnQuit" style="width:100%;margin-top:10px">🚪 Quit this game</button>
+  <p class="hint center">Closed the page by mistake? Reopen it and your game resumes with the clock still running. Quitting is recorded as a lost game and closes this level.</p>
 </section>
 
 <!-- CHESS (puzzles and vs computer) -->
@@ -270,7 +271,7 @@ font-size:14px;opacity:0;transition:.25s;z-index:60;max-width:90%;text-align:cen
 <script>
 /* ===================== SETTINGS ===================== */
 // Paste your Apps Script Web App URL (ends with /exec) between the quotes:
-const API_URL = 'https://script.google.com/macros/s/AKfycbxARYdT4dRVDevp4GwqZHxvtnejwq3UPmnT9rNvbrCJTBJ4f99ldu9fl6RJbWRtpjnQXg/exec';
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
 /* ==================================================== */
 
 const $ = id => document.getElementById(id);
@@ -443,12 +444,13 @@ function renderLevels() {
     if (st.status === 'in_progress') note = '▶ Resume — your clock is running';
     else if (st.status === 'completed') note = '✓ Completed' + (st.best ? ' in ' + st.best : '');
     else if (st.status === 'no_tries') note = 'No tries left';
+    else if (st.status === 'lost') note = '✗ Lost — this level is closed';
     else if (st.status === 'unavailable') note = 'Coming soon';
     else if (curGame === 'vs' && st.triesLeft != null) note = st.triesLeft + (st.triesLeft === 1 ? ' try left' : ' tries left');
     else if (st.best) note = 'Best so far: ' + st.best;
     if (note) d.appendChild(el('em', '', note));
     b.appendChild(d);
-    b.disabled = ['completed', 'unavailable', 'no_tries'].indexOf(st.status) >= 0;
+    b.disabled = ['completed', 'unavailable', 'no_tries', 'lost'].indexOf(st.status) >= 0;
     b.onclick = () => {
       if (st.status === 'in_progress') { startLevel(curGame, k, false); return; }
       const msg = curGame === 'sudoku' ? 'Your timer starts immediately when the puzzle appears. Make sure you have a few quiet minutes.'
@@ -643,7 +645,7 @@ $('btnSubmit').onclick = async () => {
   game.busy = true; $('btnSubmit').disabled = true; $('btnSubmit').textContent = 'Checking…';
   const r = await api('submit', { token: game.token, grid: game.vals.join('') });
   game.busy = false; $('btnSubmit').disabled = false; $('btnSubmit').textContent = 'Submit solution';
-  if (!r.ok) { toast(r.error, 4500); return; }
+  if (!r.ok) { toast(r.error, 4500); if (r.ended) { stopTimer(); store.del('contest_game'); refreshMenu(); } return; }
   if (!r.correct) {
     shake('board');
     toast('Not correct yet. Look for repeated numbers — your timer is still running ⏱', 4500);
@@ -651,6 +653,19 @@ $('btnSubmit').onclick = async () => {
   }
   stopTimer(); store.del('contest_game');
   showResult(r);
+};
+
+$('btnQuit').onclick = () => {
+  if (!game || game.busy) return;
+  confirmBox('Quit this game?', 'It will be recorded as a lost game and you cannot play this level again. Your other levels and games stay open.', 'Quit game', async () => {
+    game.busy = true;
+    const r = await api('quit', { token: game.token });
+    game.busy = false;
+    if (!r.ok) { toast(r.error, 4500); return; }
+    stopTimer(); store.del('contest_game');
+    toast('Game recorded as lost. Choose another level or game.', 4000);
+    refreshMenu();
+  });
 };
 
 /* ===================== CHESS ===================== */
